@@ -5,12 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   readme-signature:
     name: README signature
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Check the Neon 4 credit
         run: |
           if ! grep -Fxq '<sub>README by Neon 4</sub>' README.md; then
@@ -22,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install LuaJIT and luacheck
         run: sudo apt-get update && sudo apt-get install -y luajit lua-check zip
       - name: Lint
