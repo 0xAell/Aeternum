@@ -6,7 +6,8 @@ import sys
 from pathlib import Path
 
 EXPECTED_SHA256 = "4f92db520868ab4e566726f68b5b2e380ae781209beaf22237b4f7f04600d0c0"
-ROW = re.compile(r"\((?:'(?:\\.|[^'\\])*'|[^'()]+)*\)")
+# Each repetition consumes one complete quoted string or one unquoted character.
+ROW = re.compile(r"\((?:'(?:\\.|[^'\\])*'|[^'()])*\)")
 FIELD = re.compile(r"'(?:\\.|[^'\\])*'|[^,]+")
 COLUMNS = {
     "creature_template": ("Entry", "TrainerTemplateId"),
