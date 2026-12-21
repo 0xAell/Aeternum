@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Aeternum · The pilot’s chart</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: dark;
+      --gold: #ffc37d;
+      --aqua: #91daca;
+      --salt: #afbfc9;
+      --ink: #0a1824;
+      --edge: #395060;
+    }
+    body {
+      margin: 0;
+      font:
+        16px/1.5 -apple-system,
+        system-ui,
+        sans-serif;
+      color: #f4efe3;
+      background: radial-gradient(ellipse at 33% 39%, #163648 0, transparent 61%), var(--ink);
+      min-height: 100vh;
+    }
+    header,
+    main,
+    footer {
+      width: min(1090px, 92vw);
+      margin: auto;
+    }
+    header,
+    footer,
+    .row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    header,
+    footer {
+      padding: 20px 0;
+      border-bottom: 1px solid var(--edge);
+      letter-spacing: 0.14em;
+      font-size: 12px;
+      text-transform: uppercase;
+    }
+    header b {
+      color: var(--gold);
+    }
+    header span,
+    small,
+    p,
+    footer {
+      color: var(--salt);
+    }
+    footer {
+      border-top: 1px solid var(--edge);
+      border-bottom: none;
+      text-transform: none;
+      letter-spacing: 0;
+      font-size: 14px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1.27fr 1fr;
+      align-items: center;
+      gap: 4vw;
+      padding: 24px 0 34px;
+    }
+    section {
+      padding-right: 8px;
+    }
+    h1 {
+      font:
+        normal clamp(34px, 4vw, 68px)/1.1 Georgia,
+        serif;
+      letter-spacing: -0.03em;
+      margin: 0 0 10px;
+    }
+    p {
+      margin: 0.6em 0 1.1em;
+    }
+    button,
+    select {
+      cursor: pointer;
+      border: 1px solid var(--edge);
+      padding: 10px;
+      background: #0d2331;
+      color: inherit;
+      font: inherit;
+      border-radius: 8px;
+    }
+    button:hover,
+    select:hover {
+      border-color: var(--gold);
+    }
+    select {
+      width: 100%;
+      min-height: 44px;
+    }
+    :focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 3px;
+    }
+    #chart {
+      width: 100%;
+      display: block;
+      max-height: 71vh;
+      overflow: visible;
+    }
+    fieldset {
+      display: grid;
+      gap: 6px;
+      grid-template-columns: repeat(4, 1fr);
+      border: 0;
+      padding: 0;
+      margin: 14px 0;
+    }
+    legend {
+      padding: 0 0 5px;
+    }
+    [aria-pressed='true'] {
+      background: var(--aqua);
+      color: var(--ink);
+      border-color: var(--aqua);
+    }
+    output {
+      color: var(--gold);
+      font-size: 21px;
+      display: block;
+      margin: 10px 0;
+    }
+    output span {
+      font-size: 15px;
+      color: var(--salt);
+      display: block;
+      margin-top: 3px;
+    }
+    label {
+      cursor: pointer;
+    }
+    input {
+      accent-color: var(--aqua);
+      margin: 0 6px 0 0;
+      width: 17px;
+      height: 17px;
+      vertical-align: middle;
+    }
+    #face {
+      text-align: center;
+      font-size: 18px;
+      color: var(--aqua);
+    }
+    .row {
+      margin: 6px 0 14px;
+    }
+    .row button {
+      min-width: 52px;
+      font-size: 21px;
+      line-height: 1;
+    }
+    @media (max-width: 760px) {
+      main {
+        grid-template-columns: 1fr;
+        gap: 12px;
+        padding: 10px 0 20px;
+      }
+      #chart {
+        height: min(90vw, 42vh);
+      }
+      header {
+        font-size: 10px;
+      }
+      section {
+        padding: 0;
+      }
+      p {
+        font-size: 14px;
+      }
+      header,
+      footer {
+        padding: 12px 0;
+      }
+      footer {
+        display: grid;
+        gap: 3px;
+      }
+      h1 {
+        font-size: 32px;
+      }
+    }
+  </style>
+  <header><b>Aeternum</b><span>Navigation study &nbsp; / &nbsp; 01</span></header>
+  <main>
+    <svg
+      id="chart"
+      viewBox="-260 -260 520 520"
+      role="img"
+      aria-label="A rotating range circle with an active gold bearing and visible blue waypoints"
+    ></svg>
+    <section>
+      <h1>The pilot’s chart</h1>
+      <p>
+        Keep the next landmark in sight. Rotate the compass to see how the turn stays relative to your
+        approach.
+      </p>
+      <select id="route" aria-label="Approach"></select>
+      <output id="status" aria-live="polite"></output>
+      <fieldset>
+        <legend>Minimap size <small>· UI units</small></legend>
+      </fieldset>
+      <div class="row">
+        <button id="left" aria-label="Turn left 45 degrees">⟲</button>
+        <div id="face"></div>
+        <button id="right" aria-label="Turn right 45 degrees">⟳</button>
+      </div>
+      <label><input type="checkbox" id="ghost" />Show hidden points inside the circle</label>
+    </section>
+  </main>
+  <footer>
+    <span>Native Lua positions · 200 yd radius · Synthetic routes</span><span id="count"></span>
+  </footer>
+  <script>
+    const data = __PREVIEW_DATA__
+    const find = (id) => document.getElementById(id)
+    const { tracks, headings, sizes, records } = data
+    const route = find('route'),
+      dial = find('chart'),
+      ghost = find('ghost')
+    let angle = 1,
+      scale = 1
+    tracks.forEach(([name], i) => route.add(new Option(String(i + 1).padStart(2, '0') + '   ·   ' + name, i)))
+    const buttons = sizes.map((s, i) => {
+      const b = document.createElement('button')
+      b.textContent = s
+      b.onclick = () => {
+        scale = i
+        draw()
+      }
+      document.querySelector('fieldset').append(b)
+      return b
+    })
+    function draw() {
+      const index = Number(route.value),
+        degrees = headings[angle]
+      const [, points] = tracks[index]
+      const [turn, arrow, [x, y], dots] = records[index * headings.length + angle][scale]
+      const z = 400 / sizes[scale],
+        yaw = (Math.atan2(x, y) * 180) / Math.PI
+      const area = []
+      const circle = (x, y, r, color, fill = 'none', line = 1) =>
+        area.push(
+          '<circle cx="' +
+            x +
+            '" cy="' +
+            -y +
+            '" r="' +
+            r +
+            '" fill="' +
+            fill +
+            '" stroke="' +
+            color +
+            '" stroke-width="' +
+            line +
+            '"/>',
+        )
+      circle(0, 0, 230, '#406176', '#0d233190')
+      circle(0, 0, 200, '#608092', '#0f2e3b')
+      for (const radius of [50, 100, 150]) circle(0, 0, radius, '#2a4c59')
+      for (let i = 0; i < 72; i++) {
+        const a = i * 5 + degrees
+        area.push(
+          '<path transform="rotate(' +
+            a +
+            ')" d="M0 -199V-' +
+            (i % 9 ? 192 : 180) +
+            '" stroke="#658591" stroke-width="' +
+            (i % 9 ? 1 : 2) +
+            '"/>',
+        )
+        if (i % 9 === 0)
+          area.push(
+            '<path transform="rotate(' + a + ')" d="M0 -176V-18" stroke="#2a4c59" stroke-dasharray="4 5"/>',
+          )
+        if (i % 18 === 0)
+          area.push(
+            '<text x="' +
+              216 * Math.sin((a * Math.PI) / 180) +
+              '" y="' +
+              (6 - 216 * Math.cos((a * Math.PI) / 180)) +
+              '" text-anchor="middle" font-family="Georgia,serif" font-size="18" fill="' +
+              (i ? '#bad3d8' : '#ffbc72') +
+              '">' +
+              'NESW'[i / 18] +
+              '</text>',
+          )
+      }
+      if (ghost.checked)
+        points.slice(1).forEach(([e, n], i) => {
+          if (dots[i] || Math.hypot(e, n) > 200) return
+          const r = (degrees * Math.PI) / 180
+          circle(
+            e * Math.cos(r) + n * Math.sin(r),
+            n * Math.cos(r) - e * Math.sin(r),
+            5 * z,
+            '#ed9580',
+            'none',
+            2,
+          )
+        })
+      dots.forEach((dot, i) => {
+        if (!dot) return
+        circle(dot[0] * z, dot[1] * z, 5 * z, '#c2fbf5', i === 3 ? '#a2e4d7' : '#236667', 2)
+      })
+      if (arrow)
+        area.push(
+          '<path transform="rotate(' +
+            yaw +
+            ') translate(0 ' +
+            -Math.hypot(x, y) * z +
+            ') scale(' +
+            z +
+            ')" fill="#ffc37d" d="M0 -9L8 7 0 4 -8 7Z"/>',
+        )
+      else {
+        circle(x * z, y * z, 9 * z, '#ffcb85', '#915325', 2)
+        circle(x * z, y * z, 4 * z, 'none', '#ffe5b7')
+      }
+      area.push('<path d="M0 -13L9 10 0 6 -9 10Z" fill="#fffaf0"/>')
+      dial.innerHTML = area.join('')
+      dial.setAttribute(
+        'aria-label',
+        'Target ' +
+          Math.round((yaw + 360) % 360) +
+          ' degrees clockwise from the top. ' +
+          dots.filter(Boolean).length +
+          ' later points visible.',
+      )
+      const cue = {
+        left: 'Then left',
+        right: 'Then right',
+        straight: 'Then straight',
+        back: 'Then back',
+        none: 'Same point ahead',
+      }[turn]
+      find('status').innerHTML =
+        Math.round(Math.hypot(...points[0])) +
+        ' yd &nbsp;·&nbsp; ' +
+        cue +
+        '<span>' +
+        (arrow ? 'Edge arrow' : 'Target pin') +
+        ' in gold. ' +
+        dots.filter(Boolean).length +
+        ' of 4 later points visible.</span>'
+      buttons.forEach((b, i) => b.setAttribute('aria-pressed', i === scale))
+      find('face').textContent =
+        ['N', 'NW', 'W', 'SW', 'S', 'SE', 'E', 'NE'][angle] + '  ·  ' + ((360 - degrees) % 360) + '°'
+    }
+    find('count').textContent = records.length * sizes.length + ' views checked against Jillclimb'
+    find('left').onclick = () => {
+      angle = (angle + 1) % 8
+      draw()
+    }
+    find('right').onclick = () => {
+      angle = (angle + 7) % 8
+      draw()
+    }
+    route.onchange = ghost.onchange = draw
+    draw()
+  </script>
+</html>
