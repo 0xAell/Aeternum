@@ -110,6 +110,35 @@ local function screenDirection(point, playerX, playerY, cosine, sine)
     return east * cosine + north * sine, north * cosine - east * sine
 end
 
+-- Relative to the line of approach to this waypoint. Always project both
+-- segments onto the same compass, even when adjacent points use different maps.
+local function approachTurn(point, nextPoint, playerX, playerY)
+    local east, north = screenDirection(point, playerX, playerY, 1, 0)
+    local x, y = nextPoint.x - point.x, nextPoint.y - point.y
+    local axes = point.axes
+    local outEast = x * axes.eastX + y * axes.eastY
+    local outNorth = x * axes.northX + y * axes.northY
+    if east * east + north * north < 1 or outEast * outEast + outNorth * outNorth < 1 then return end
+    local dot = east * outEast + north * outNorth
+    local cross = east * outNorth - north * outEast
+    if math.abs(dot) >= math.abs(cross) then
+        return dot >= 0 and "straight" or "back"
+    end
+    return cross > 0 and "left" or "right"
+end
+
+-- Keep the exact locations. Drop a later breadcrumb if it would obscure the
+-- active bearing, a nearer step in the sequence or the player at the origin.
+local function fits(overlay, index, halfSize, bearingX, bearingY, x, y)
+    if magnitude(x, y) > halfSize - 7 or magnitude(x, y) < 13 then return false end
+    if magnitude(x - bearingX, y - bearingY) < 16 then return false end
+    for previous = 1, index - 1 do
+        local dot = overlay.dots[previous]
+        if dot.routeX and magnitude(x - dot.routeX, y - dot.routeY) < 12 then return false end
+    end
+    return true
+end
+
 local function makeOverlay()
     local overlay = CreateFrame("Frame", nil, Minimap)
     overlay:SetAllPoints(Minimap)
@@ -133,7 +162,10 @@ local function makeOverlay()
 end
 
 function Navigation:Draw(playerX, playerY, cosine, sine)
-    if not Minimap or not Minimap:IsVisible() then return end
+    if not Minimap or not Minimap:IsVisible() then
+        if self.overlay then self.overlay:Hide() end
+        return
+    end
     local width, height = Minimap:GetSize()
     if not isNumber(width) or not isNumber(height) or width <= 30 or height <= 30 then
         if self.overlay then self.overlay:Hide() end
@@ -150,32 +182,35 @@ function Navigation:Draw(playerX, playerY, cosine, sine)
         overlay:Hide()
         return
     end
-    local inView = hasRadius and distance <= radius
+    local inView = hasRadius and distance / radius * halfSize <= halfSize - 11
+    local scale = inView and (halfSize / radius) or ((halfSize - 12) / distance)
+    local bearingX, bearingY = east * scale, north * scale
     overlay.marker:SetShown(inView)
     overlay.arrow:SetShown(not inView)
     if inView then
-        overlay.marker:SetPoint("CENTER", overlay, "CENTER", east / radius * halfSize, north / radius * halfSize)
+        overlay.marker:SetPoint("CENTER", overlay, "CENTER", bearingX, bearingY)
     else
-        overlay.arrow:SetPoint("CENTER", overlay, "CENTER",
-            east / distance * (halfSize - 12), north / distance * (halfSize - 12))
+        overlay.arrow:SetPoint("CENTER", overlay, "CENTER", bearingX, bearingY)
         -- Blizzard's navigation atlas points up at zero radians.
         overlay.arrow:SetRotation(-math.atan2(east, north))
     end
 
     -- Show only known approach points, never interpolated sections through terrain.
     for index, dot in ipairs(overlay.dots) do
+        dot.routeX, dot.routeY = nil, nil
         local nextPoint = self.step + index
         local point = self.points[nextPoint]
         if hasRadius and point then
             local dotEast, dotNorth = screenDirection(point, playerX, playerY, cosine, sine)
-            if magnitude(dotEast, dotNorth) < radius then
+            local x, y = dotEast / radius * halfSize, dotNorth / radius * halfSize
+            if fits(overlay, index, halfSize, bearingX, bearingY, x, y) then
                 local final = nextPoint == #self.points
                 if dot.final ~= final then
                     dot.final = final
                     dot:SetAtlas(final and "waypoint-mappin-minimap-tracked" or "waypoint-mappin-minimap-untracked")
                 end
-                dot:SetPoint("CENTER", overlay, "CENTER",
-                    dotEast / radius * halfSize, dotNorth / radius * halfSize)
+                dot.routeX, dot.routeY = x, y
+                dot:SetPoint("CENTER", overlay, "CENTER", x, y)
                 dot:Show()
             else
                 dot:Hide()
@@ -269,7 +304,12 @@ function Navigation:Update()
     if self.step == #self.points then
         self:SetStatus(("%s  •  %.0f yd"):format(self.target, distance))
     else
-        self:SetStatus(("%s  •  %.0f yd"):format(point.label or ("Approach point " .. self.step), distance))
+        local following = self.points[self.step + 1]
+        local turn = approachTurn(point, following, playerX, playerY)
+        local label = following.label or (self.step + 1 == #self.points and self.target)
+        local cue = turn and ("  •  Then " .. turn .. (label and " toward " .. label or "")) or ""
+        self:SetStatus(("%s  •  %.0f yd  •  %d/%d%s"):format(
+            point.label or "Approach point", distance, self.step, #self.points, cue))
     end
     self:Draw(playerX, playerY, cosine, sine)
 end
