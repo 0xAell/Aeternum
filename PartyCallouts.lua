@@ -99,6 +99,8 @@ local function readMember(unit, localRealm)
 end
 
 local function refreshRoster()
+    local previous = {}
+    for _, member in ipairs(roster or {}) do previous[member.key] = true end
     local nextChannel = creatures[instance] and partyChannel()
     if channel ~= nextChannel then
         wipe(peers)
@@ -108,15 +110,19 @@ local function refreshRoster()
     end
     channel = nextChannel
     roster, player = {}, nil
-    if not channel then return end
+    if not channel then return false end
     local localRealm = normalizeName(GetNormalizedRealmName() or "")
     realmSuffix = localRealm ~= "" and ("-" .. localRealm) or nil
     player = readMember("player", localRealm)
-    if not player then return end
+    if not player then return false end
     roster[1] = player
+    local added = not previous[player.key]
     for index = 1, 4 do
         local member = readMember("party" .. index, localRealm)
-        if member then roster[#roster + 1] = member end
+        if member then
+            roster[#roster + 1] = member
+            if not previous[member.key] then added = true end
+        end
     end
     for key in pairs(peers) do
         local present
@@ -128,6 +134,7 @@ local function refreshRoster()
             capabilities[key] = nil
         end
     end
+    return added
 end
 
 local function senderInRoster(sender)
@@ -421,6 +428,12 @@ frame:SetScript("OnEvent", function(_, event, arg, second, third, fourth)
         if chatRestricted() then helloNeeded = true; return end
         refreshRoster()
         discovery(true)
+    elseif event == "UNIT_NAME_UPDATE" or event == "UNIT_CONNECTION" then
+        if readable(arg) and type(arg) == "string" and (arg == "player" or arg:match("^party[1-4]$"))
+            and not chatRestricted() and refreshRoster() then
+            discoverySent = nil
+            discovery(true)
+        end
     elseif event == "PLAYER_ROLES_ASSIGNED" then
         if not chatRestricted() then refreshRoster() end
     elseif event == "SPELLS_CHANGED" then
@@ -434,7 +447,7 @@ frame:SetScript("OnEvent", function(_, event, arg, second, third, fourth)
         announce(encounterEntry(arg))
     elseif event == "PLAYER_REGEN_ENABLED" then
         pending = nil
-        refreshRoster()
+        if refreshRoster() then discoverySent = nil end
         if helloNeeded or not discoverySent then
             discovery(true)
         elseif retryCapabilities then
@@ -465,7 +478,8 @@ for _, event in ipairs({
     "CHAT_MSG_ADDON", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER",
     "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER",
     "ENCOUNTER_START", "ENCOUNTER_END", "INSTANCE_ENCOUNTER_ENGAGE_UNIT", "PLAYER_REGEN_DISABLED",
-    "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "READY_CHECK", "UNIT_FLAGS", "UNIT_TARGET",
+    "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "READY_CHECK", "UNIT_CONNECTION", "UNIT_FLAGS",
+    "UNIT_NAME_UPDATE", "UNIT_TARGET",
 }) do
     pcall(frame.RegisterEvent, frame, event)
 end
