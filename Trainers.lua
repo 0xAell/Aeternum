@@ -13,14 +13,20 @@ for id, name in pairs(addon.Data.professions or {}) do
     professionByName[name] = id
 end
 
+local function readable(value) return not issecretvalue or not issecretvalue(value) end
+
+local function playerClass()
+    local class = UnitClass and select(2, UnitClass("player"))
+    if readable(class) and type(class) == "string" and class ~= "" then return class end
+end
+
 local function fitsClass(id)
     local classes = weaponClasses[id]
     if not classes then return true end
-    local player = addon.Data.classMasks[select(2, UnitClass("player"))]
+    local class = playerClass()
+    local player = class and addon.Data.classMasks[class]
     return not player or classes % (2 * player) >= player
 end
-
-local function readable(value) return not issecretvalue or not issecretvalue(value) end
 local professions
 local function readProfessions()
     if not GetProfessions or not GetProfessionInfo then return end
@@ -60,7 +66,10 @@ function Trainers:SkillRank(id)
 end
 
 function Trainers:Relevant(npc)
-    if npc.kind == "class" then return npc.classToken == select(2, UnitClass("player")) end
+    if npc.kind == "class" then
+        local class = playerClass()
+        return not class or npc.classToken == class
+    end
     if npc.kind == "weapon" then
         local forever = addon.foreverTraining and addon.foreverTraining.offers[npc.id]
         local data = addon.classicTraining

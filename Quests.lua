@@ -252,10 +252,11 @@ end
 -- Forget cached states. newLevel is the level from PLAYER_LEVEL_UP, which can
 -- arrive before UnitLevel reports it; it is kept until UnitLevel catches up.
 function Quests:Invalidate(newLevel)
-    local level = newLevel or player.newLevel
+    local level = addon.IsReadableNumber(newLevel) and newLevel or player.newLevel
     wipe(states)
     wipe(player)
-    if level and level > (UnitLevel("player") or 0) then
+    local current = UnitLevel("player")
+    if level and (not addon.IsReadableNumber(current) or level > current) then
         player.newLevel = level
     end
 end
