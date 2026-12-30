@@ -3803,5 +3803,157 @@ test("party callout data maps to catalogued bosses and fits one chat line", func
     equal(entries, 40)
 end)
 
+test("restricted unit identity and level values do not crash trainers, quests, or dialog hover", function()
+    local addon, env, state = load({level=1, class="MAGE"})
+    local secret = {}
+    env.issecretvalue = function(value) return value == secret end
+    setmetatable(addon.Data.classMasks, {
+        __index = function(_, key)
+            if key == secret then error("table index is secret") end
+        end,
+    })
+    state.class = secret
+    local mageTrainer = findEntry(addon.Data.trainers, function(t)
+        return t.kind == "class" and t.classToken == "MAGE"
+    end)
+    check(addon.Trainers:Relevant(mageTrainer), "restricted class leaves class trainer visible")
+    check(#addon.Trainers:Lessons(11867) > 0, "weapon master lessons survive restricted class")
+    check(#addon.Entries(1453, false, "") > 0, "map entries build with restricted class")
+
+    local highQuest
+    for id in pairs(addon.Data.quests) do
+        local quest = addon.Quest(id)
+        if quest.minLevel == 10 and not quest.races and not quest.classes and not quest.prerequisites
+            and not quest.event and not quest.exclusiveTo and not quest.requiredSkill then
+            highQuest = id
+            break
+        end
+    end
+    check(highQuest, "level 10 quest sample")
+    Wow.fire("PLAYER_LEVEL_UP", 10)
+    state.level = secret
+    Wow.fire("QUEST_LOG_UPDATE")
+    Wow.fire("PLAYER_LEVEL_UP", secret)
+    equal(addon.Quests:State(highQuest), "available", "recorded level-up survives unreadable UnitLevel")
+
+    local dialogEnv, dialogState = dialogClient({dialogKeys=true})
+    dialogEnv.QuestFrame:Hide()
+    local lockedTable = setmetatable({}, {__index = function() error("indexed restricted frame") end})
+    dialogEnv.issecretvalue = function(value) return value == secret end
+    dialogEnv.canaccesstable = function(value) return value ~= lockedTable end
+    local secretForbidden = {IsVisible=function() return true end, IsForbidden=function() return secret end}
+    local secretNamed = dialogEnv.CreateFrame("Button", nil, dialogEnv.UIParent)
+    secretNamed.GetName = function() return secret end
+    local validButton = dialogEnv.CreateFrame("Button", "SafeHoveredDialogButton", dialogEnv.UIParent)
+    validButton:SetScript("OnClick", function() dialogState.selected = "safe" end)
+    dialogState.mouseFoci = {lockedTable, secretForbidden, secretNamed, validButton}
+    slash(dialogEnv, "dialog add")
+    check(dialogState.press("SPACE"))
+    equal(dialogState.selected, "safe")
+end)
+
+test("dialog overrides clear after a brief combat lock that ends before the state driver ticks", function()
+    local env, state = dialogClient({dialogKeys=true})
+    env.QuestFrameRewardPanel:Show()
+    check(state.press("SPACE") and state.press("2"))
+    -- Combat starts and ends before SecureStateDriverManager's next OnUpdate tick.
+    state.inCombat = true
+    Wow.fire("PLAYER_REGEN_DISABLED")
+    env.QuestFrameRewardPanel:Hide()
+    state.inCombat = false
+    Wow.fire("PLAYER_REGEN_ENABLED")
+    check(not state.press("SPACE") and not state.press("2"), "closed dialog leaves no stale override bindings")
+
+    env.QuestFrameRewardPanel:Show()
+    check(state.press("2"))
+    state.inCombat = true
+    Wow.fire("PLAYER_REGEN_DISABLED")
+    env.QuestFrameRewardPanel:Hide()
+    env.QuestFrameDetailPanel:Show()
+    state.inCombat = false
+    Wow.fire("PLAYER_REGEN_ENABLED")
+    check(state.press("SPACE"), "new active dialog binds primary key")
+    check(not state.press("2"), "previous numbered reward bindings are cleared")
+end)
+
+test("party callouts recover when party names resolve after entering or the sender disconnects", function()
+    local unknown = "Unknown"
+    local delayedMage = {name=unknown, class="MAGE", level=38}
+    local state = {}
+    state.units = {player=leader, party1=delayedMage}
+    state.instanceID, state.inInstance, state.instanceName = 2970, true, "The Drowned City"
+    state.level, state.network, state.partyChat, state.now = leader.level, {}, {}, 0
+    load(state, function(mock)
+        mock.UNKNOWNOBJECT = unknown
+        mock.LE_PARTY_CATEGORY_INSTANCE = 2
+        mock.IsInGroup = function(category) return not category end
+        mock.IsInRaid = function() return false end
+        mock.GetInstanceInfo = function()
+            return state.instanceName, "party", 1, nil, nil, nil, nil, state.instanceID
+        end
+        mock.GetNormalizedRealmName = function() return "Forever" end
+        mock.UnitExists = function(unit) return state.units[unit] ~= nil end
+        mock.UnitIsConnected = function(unit) return state.units[unit] and not state.units[unit].offline or false end
+        mock.UnitFullName = function(unit)
+            local member = state.units[unit]
+            if member then
+                local first, last = member.name:match("^([^-]+)%-(.+)$")
+                return first or member.name, last
+            end
+        end
+        mock.UnitGroupRolesAssigned = function(unit) return (state.units[unit or "player"] or {}).role or "NONE" end
+        mock.UnitIsGroupLeader = function(unit) return (state.units[unit] or {}).leader == true end
+        mock.UnitClass = function(unit)
+            local class = (state.units[unit] or {}).class or "WARRIOR"
+            return class, class
+        end
+        mock.UnitLevel = function(unit) return (state.units[unit] or {}).level or 1 end
+        mock.C_ChatInfo = {
+            RegisterAddonMessagePrefix = function(prefix) state.prefix = prefix; return 0 end,
+            InChatMessagingLockdown = function() return false end,
+            SendAddonMessage = function(prefix, message, channel)
+                state.network[#state.network + 1] = {prefix, message, channel, "Aya Light-Forever"}
+                return 0
+            end,
+            SendChatMessage = function(message, channel)
+                state.partyChat[#state.partyChat + 1] = {message, channel}
+            end,
+        }
+    end)
+    Wow.flushTimers()
+    equal(#state.network, 0, "unresolved party member defers discovery")
+    delayedMage.name = "Ari-Fire"
+    Wow.fire("UNIT_NAME_UPDATE", "party1")
+    Wow.flushTimers()
+    equal(state.network[1][2], "H:1", "name resolution triggers discovery")
+    local sentCount = #state.network
+    Wow.fire("UNIT_NAME_UPDATE", "party1")
+    Wow.flushTimers()
+    equal(#state.network, sentCount, "unchanged roster names do not repeat discovery")
+    Wow.fire("CHAT_MSG_ADDON", state.prefix, "H:1", "PARTY", "Ari-Fire")
+    Wow.fire("CHAT_MSG_ADDON", state.prefix, "C:2139", "PARTY", "Ari-Fire")
+    state.now = 5
+    Wow.fire("ENCOUNTER_START", 3476)
+    equal(#state.partyChat, 1)
+    check(state.partyChat[1][1]:find("Mage, Counterspell Waterbolt Volley", 1, true))
+
+    local connState = {}
+    local onlineTank = {name="Zara-Shield", class="WARRIOR", level=40, role="TANK"}
+    partyClient(connState, leader, onlineTank, mage)
+    Wow.fire("CHAT_MSG_ADDON", connState.prefix, "H:1", "PARTY", onlineTank.name)
+    onlineTank.offline = true
+    Wow.fire("UNIT_CONNECTION", "party1", false)
+    Wow.fire("ENCOUNTER_START", 3475)
+    equal(#connState.partyChat, 1, "remaining leader takes over immediately when the tank disconnects")
+    onlineTank.offline = false
+    Wow.fire("UNIT_CONNECTION", "party1", true)
+    Wow.flushTimers()
+    equal(connState.network[#connState.network - 1][2], "H:1:258924", "reconnected peer receives callout history")
+    Wow.fire("CHAT_MSG_ADDON", connState.prefix, "H:1", "PARTY", onlineTank.name)
+    connState.now = 25
+    Wow.fire("ENCOUNTER_START", 3476)
+    equal(#connState.partyChat, 1, "reconnected tank resumes priority")
+end)
+
 print(("%d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

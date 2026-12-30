@@ -1,6 +1,6 @@
 local name, addon = ...
 local events = CreateFrame("Frame")
-local owner, hooksReady
+local owner, hooksReady, combatDirty
 local slots, labels, watched = {}, {}, {}
 local bindings, boundSlots = {}, {}
 local numberKeys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" }
@@ -21,13 +21,30 @@ local confirmations = {
     CONFIRM_COMPLETE_EXPENSIVE_QUEST = true,
 }
 
+local function readable(value)
+    return not issecretvalue or not issecretvalue(value)
+end
+
+local function accessibleTable(value)
+    return readable(value) and type(value) == "table" and (not canaccesstable or canaccesstable(value))
+end
+
+local function isForbidden(frame)
+    if not frame.IsForbidden then return false end
+    local forbidden = frame:IsForbidden()
+    return not readable(forbidden) or forbidden
+end
+
 local function visible(frame)
-    return type(frame) == "table" and frame.IsVisible and not (frame.IsForbidden and frame:IsForbidden())
-        and frame:IsVisible()
+    if not accessibleTable(frame) or not frame.IsVisible or isForbidden(frame) then return false end
+    local shown = frame:IsVisible()
+    return readable(shown) and shown
 end
 
 local function clickable(button)
-    return visible(button) and button.Click and button:IsEnabled()
+    if not visible(button) or not button.Click or not button.IsEnabled then return false end
+    local enabled = button:IsEnabled()
+    return readable(enabled) and enabled
 end
 
 local function topPopup()
@@ -185,6 +202,11 @@ local function setBindings(keys, targets)
         ]])
         RegisterStateDriver(owner, "aeternumcombat", "[combat] combat; safe")
     end
+    if combatDirty then
+        combatDirty = false
+        ClearOverrideBindings(owner)
+        bindings = {}
+    end
     boundSlots = {}
     for _, index in pairs(keys) do
         local slot = getSlot(index)
@@ -210,6 +232,7 @@ end
 
 local function refresh()
     if InCombatLockdown() then
+        if owner and next(bindings) then combatDirty = true end
         bindings, boundSlots = {}, {}
         for index in pairs(labels) do showNumber(index) end
         clearTooltip()
@@ -281,7 +304,7 @@ local function updateBindings()
 end
 
 local function watch(frame)
-    if type(frame) == "table" and frame.HookScript and not watched[frame] then
+    if accessibleTable(frame) and not isForbidden(frame) and frame.HookScript and not watched[frame] then
         watched[frame] = true
         frame:HookScript("OnShow", updateBindings)
         frame:HookScript("OnHide", updateBindings)
@@ -348,9 +371,12 @@ function addon.DialogKeyCommand(message)
         local frameName = value
         if value == "" then
             for _, frame in ipairs(GetMouseFoci()) do
-                if clickable(frame) and frame:GetName() then
-                    frameName = frame:GetName()
-                    break
+                if clickable(frame) and frame.GetName then
+                    local hovered = frame:GetName()
+                    if readable(hovered) and type(hovered) == "string" and hovered ~= "" then
+                        frameName = hovered
+                        break
+                    end
                 end
             end
         end

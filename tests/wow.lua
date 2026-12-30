@@ -516,7 +516,8 @@ Wow.knownEvents = {
     QUEST_PROGRESS = true, QUEST_COMPLETE = true, QUEST_FINISHED = true,
     GROUP_ROSTER_UPDATE = true, CHAT_MSG_ADDON = true, CHAT_MSG_PARTY = true, CHAT_MSG_PARTY_LEADER = true,
     CHAT_MSG_INSTANCE_CHAT = true, CHAT_MSG_INSTANCE_CHAT_LEADER = true, INSTANCE_ENCOUNTER_ENGAGE_UNIT = true,
-    PLAYER_TARGET_CHANGED = true, READY_CHECK = true, UNIT_FLAGS = true, UNIT_TARGET = true,
+    PLAYER_TARGET_CHANGED = true, READY_CHECK = true, UNIT_CONNECTION = true, UNIT_FLAGS = true,
+    UNIT_NAME_UPDATE = true, UNIT_TARGET = true,
 }
 
 local templates = { UIPanelButtonTemplate = true, PanelTopTabButtonTemplate = true, MinimalScrollBar = true,
