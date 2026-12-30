@@ -2128,6 +2128,59 @@ test("a route finishes when the player bypasses an approach and leaves no saved 
     check(not addon.Navigation:IsActive() and not env.AeternumRouteDB, "arrival clears route")
 end)
 
+test("the approach tooltip anticipates the turn in world space", function()
+    local addon, _, state = load({playerMap=1429, playerX=.5, playerY=.5})
+    local nav = addon.Navigation
+    for _, path in ipairs({
+        {.46, .45, "left"}, {.54, .45, "right"}, {.50, .40, "straight"}, {.50, .49, "back"},
+    }) do
+        -- Enter from the south. Move after starting so even the hairpin is ahead when we depart.
+        state.playerY = .7
+        nav:Start("Pier", {mapID=1429, x=path[1], y=path[2], waypoints={
+            {mapID=1429, x=.5, y=.45, label="Lantern"},
+        }})
+        state.playerY = .5
+        for quarter = 0, 3 do
+            state.rotate, state.facing = true, quarter * math.pi / 2
+            nav:Update()
+            equal(nav:GetStatus(), "Lantern  •  100 yd  •  1/2  •  Then " .. path[3] .. " toward Pier")
+        end
+        state.playerY = .45
+        nav:Update()
+        check(nav:GetStatus():find("^Pier"), "last step restores the plain destination")
+    end
+    state.playerY = .7
+    nav:Start("Arch", {mapID=1429, x=.5, y=.45, waypoints={{mapID=1429, x=.5, y=.45}}})
+    check(not nav:GetStatus():find("Then"), "no turn at a duplicate waypoint")
+end)
+
+test("the active bearing has priority at the rim and in tight waypoint clusters", function()
+    local addon, env, state = load({playerMap=1429, playerX=.5, playerY=.5})
+    local nav = addon.Navigation
+    nav:Start("Mooring", {mapID=1429, x=.555, y=.49, waypoints={
+        {mapID=1429, x=.5, y=.405},
+        {mapID=1429, x=.5, y=.417},
+        {mapID=1429, x=.53, y=.46},
+        {mapID=1429, x=.532, y=.46},
+    }})
+    local overlay = nav.overlay
+    for quarter = 0, 3 do
+        state.rotate, state.facing = true, quarter * math.pi / 2
+        nav:Update()
+        check(overlay.arrow:IsShown() and not overlay.marker:IsShown(), "no clipped pin at the rim")
+        check(not overlay.dots[1]:IsShown(), "prioritize the current target")
+        check(overlay.dots[2]:IsShown() and not overlay.dots[3]:IsShown(), "keep the earlier dot")
+        check(overlay.dots[4]:IsShown(), "later isolated dots still appear")
+    end
+    env.Minimap:Hide()
+    nav:Update()
+    check(not overlay:IsShown(), "no stale arrow when the minimap is hidden")
+    env.Minimap:Show()
+    env.Minimap:SetSize(360, 360)
+    nav:Update()
+    check(overlay:IsVisible() and overlay.dots[1]:IsShown(), "recheck spacing after a resize")
+end)
+
 test("rectangular minimaps preserve bearings and distinguish the upcoming entrance", function()
     local addon, env = load({playerMap=1429, playerX=.5, playerY=.5})
     env.Minimap:SetSize(220, 140)
